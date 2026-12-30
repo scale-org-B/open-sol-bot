@@ -1,0 +1,157 @@
+services:
+  cache-preloader:
+    build:
+      context: .
+      dockerfile: app/cache-preloader/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./app/cache-preloader/cache_preloader:/app/cache_preloader:ro
+      - ./logs/cache-preloader:/app/logs
+    environment:
+      - PYTHONPATH=/app/libs:/app
+      - DB__MYSQL_URL=mysql+pymysql://root:root@mysql:3306/solana_trade_bot
+      - DB__REDIS_URL=redis://redis:6379/0
+    command: ["cache_preloader.main"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+
+  wallet-tracker:
+    build:
+      context: .
+      dockerfile: app/wallet-tracker/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./app/wallet-tracker/wallet_tracker:/app/wallet_tracker:ro
+      - ./logs/wallet-tracker:/app/logs
+    environment:
+      - PYTHONPATH=/app/libs:/app
+      - DB__MYSQL_URL=mysql+pymysql://root:root@mysql:3306/solana_trade_bot
+      - DB__REDIS_URL=redis://redis:6379/0
+    command: ["wallet_tracker.main"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+
+  trading:
+    build:
+      context: .
+      dockerfile: app/trading/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./app/trading/trading:/app/trading:ro
+      - ./logs/trading:/app/logs
+    environment:
+      - PYTHONPATH=/app/libs:/app
+      - DB__MYSQL_URL=mysql+pymysql://root:root@mysql:3306/solana_trade_bot
+      - DB__REDIS_URL=redis://redis:6379/0
+    command: ["trading.main"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+
+  bot:
+    build:
+      context: .
+      dockerfile: app/tg-bot/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./app/tg-bot/tg_bot:/app/tg_bot:ro
+      - ./logs/tg-bot:/app/logs
+    environment:
+      - PYTHONPATH=/app/libs:/app
+      - DB__MYSQL_URL=mysql+pymysql://root:root@mysql:3306/solana_trade_bot
+      - DB__REDIS_URL=redis://redis:6379/0
+    command: ["tg_bot.main"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      wallet-tracker:
+        condition: service_started
+      trading:
+        condition: service_started
+    networks:
+      - backend
+
+  # price-monitor:
+  #   build:
+  #     context: .
+  #     dockerfile: app/price-monitor/Dockerfile
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./config.toml:/app/config.toml:ro
+  #     - ./logs/price-monitor:/app/logs
+  #   environment:
+  #     - DISPLAY=:99
+  #     - DB__MYSQL_URL=mysql+pymysql://root:root@mysql:3306/solana_trade_bot
+  #     - DB__REDIS_URL=redis://redis:6379/0
+  #   shm_size: 2gb
+  #   cap_add:
+  #     - SYS_ADMIN
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #   networks:
+  #     - backend
+
+  mysql:
+    image: docker.io/library/mysql:8.0
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_DATABASE=solana_trade_bot
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql:/docker-entrypoint-initdb.d
+    ports:
+      - "3307:3306"
+    command: --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - backend
+
+  redis:
+    image: docker.io/library/redis:7.2-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
